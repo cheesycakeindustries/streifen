@@ -558,6 +558,8 @@ struct Inhalt: View {
                         String(format: "%+.0f %%", $0 * 100)
                     }
                     Regler(titel: "Neigung ausgleichen", wert: $m.e.neigung, bereich: -25...25) { String(format: "%+.1f°", $0) }
+                    Text("Minus, wenn die Kamera nach oben zeigte (stürzende Linien), plus, wenn sie nach unten zeigte.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Regler(titel: "Horizont drehen", wert: $m.e.drehen, bereich: -10...10) { String(format: "%+.1f°", $0) }
                 }
                 Divider()
