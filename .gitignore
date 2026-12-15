@@ -1,0 +1,4 @@
+Streifen.app
+dist/
+.venv/
+.DS_Store

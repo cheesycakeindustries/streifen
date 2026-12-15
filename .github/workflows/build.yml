@@ -1,0 +1,25 @@
+name: Bauen und testen
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Werkzeuge
+        run: |
+          brew install exiftool
+          python3 -m venv .venv
+          .venv/bin/pip install -q numpy pillow
+      - name: Bauen
+        run: ./build.sh
+      - name: Testen
+        run: PYTHON=.venv/bin/python ./tests/test.sh
+      - name: App packen
+        run: ditto -c -k --sequesterRsrc --keepParent Streifen.app Streifen-test.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Streifen-test
+          path: Streifen-test.zip
