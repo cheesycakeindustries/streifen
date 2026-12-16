@@ -539,7 +539,7 @@ struct Regler: View {
             HStack {
                 Text(titel)
                 Spacer()
-                Text(text(wert)).monospacedDigit().foregroundStyle(.secondary)
+                Text(text(wert)).monospacedDigit().foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
             }
             Slider(value: $wert, in: bereich)
         }
@@ -552,7 +552,8 @@ struct Inhalt: View {
     @State private var zeigeSichern = false
 
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
+          HSplitView {
             dateiliste.frame(minWidth: 180, idealWidth: 210, maxWidth: 300)
             VStack(spacing: 8) {
                 ZStack {
@@ -564,9 +565,11 @@ struct Inhalt: View {
                             .multilineTextAlignment(.center).foregroundStyle(.secondary)
                     }
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .clipped()
                 .dropDestination(for: URL.self) { urls, _ in m.hinzufuegen(urls); return true }
                 HStack {
-                    Text(m.vorschauInfo).font(.caption).foregroundStyle(.secondary)
+                    Text(m.vorschauInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
                     Spacer()
                     Button("Dieses Bild exportieren") { if let a = m.auswahl { m.exportiere([a]) } }
                         .disabled(m.auswahl == nil || m.laeuft)
@@ -595,7 +598,10 @@ struct Inhalt: View {
             }
             .padding(10)
             .frame(minWidth: 480)
-            regler.frame(minWidth: 260, idealWidth: 290, maxWidth: 340)
+          }
+          Divider()
+          // feste Breite: die Reglerspalte darf sich beim Schieben nicht bewegen
+          regler.frame(width: 310)
         }
         .frame(minWidth: 1000, minHeight: 600)
         .alert("Preset sichern", isPresented: $zeigeSichern) {
