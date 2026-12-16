@@ -47,7 +47,7 @@ ls "$S"
 [ -f "$S/a Streifen.jpg" ] && [ -f "$S/a Streifen 2.jpg" ] && [ -f "$S/b Streifen.jpg" ] || { echo "❌ Stapel-Export"; fehler=1; }
 
 # Original in einem versteckten Zwischenordner (wie beim Ziehen aus Fotos) -> Bilder/Streifen
-P="$HOME/Pictures/Streifen"; rm -f "$P/temp-test Streifen"*.jpg
+P="$HOME/Pictures/Streifen"; find "$P" -name "temp-test Streifen*.jpg" -delete 2>/dev/null || true
 cp "$T/foto.jpg" "$T/temp-test.jpg"
 "$BIN" --preset Test "$T/temp-test.jpg"
 [ -f "$P/temp-test Streifen.jpg" ] && [ ! -f "$T/temp-test Streifen.jpg" ] || { echo "❌ Export aus Temp-Ordner landet nicht in Bilder/Streifen"; fehler=1; }
