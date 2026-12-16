@@ -36,12 +36,28 @@ grep -q "^51.2277" "$T/meta.txt" || { echo "❌ GPS fehlt"; fehler=1; }
 W=$(sed -n 6p "$T/meta.txt"); H=$(sed -n 7p "$T/meta.txt")
 [ "$W" -gt "$H" ] || { echo "❌ Streifen ist nicht quer ($W x $H)"; fehler=1; }
 
-# Export neben das Original, nichts überschreiben
-mkdir -p "$T/stapel"; cp "$T/foto.jpg" "$T/stapel/a.jpg"; cp "$T/foto.jpg" "$T/stapel/b.jpg"
-defaults write io.github.cheesycakeindustries.streifen presets -data "$(printf '%s' '[{"id":"6F3C2B8E-1D2A-4E5B-9C7D-0A1B2C3D4E5F","name":"Test","e":{"projektion":"panini","staerke":1,"bildwinkel":110,"format":2,"verschieben":0,"neigung":0,"drehen":0,"brennweite":16,"modell":"flaechentreu","sensorbreite":36,"qualitaet":0.9}}]' | xxd -p | tr -d '\n')" 2>/dev/null || true
-"$BIN" --preset Test "$T/stapel/a.jpg" "$T/stapel/b.jpg"
-"$BIN" --preset Test "$T/stapel/a.jpg"
-ls "$T/stapel"
-[ -f "$T/stapel/a Streifen.jpg" ] && [ -f "$T/stapel/a Streifen 2.jpg" ] && [ -f "$T/stapel/b Streifen.jpg" ] || { echo "❌ Stapel-Export"; fehler=1; }
+# Export neben das Original, nichts überschreiben (Ordner unter $HOME, kein Temp-Ordner)
+S="$HOME/streifen-test-stapel"; rm -rf "$S"; mkdir -p "$S"
+cp "$T/foto.jpg" "$S/a.jpg"; cp "$T/foto.jpg" "$S/b.jpg"
+defaults write io.github.cheesycakeindustries.streifen presets -data "$(printf '%s' '[{"id":"6F3C2B8E-1D2A-4E5B-9C7D-0A1B2C3D4E5F","name":"Test","e":{"projektion":"panini","staerke":1,"bildwinkel":110,"format":2,"verschieben":0,"neigung":0,"drehen":0,"brennweite":16,"modell":"flaechentreu","sensorbreite":36,"qualitaet":0.9}}]' | xxd -p | tr -d '\n')"
+defaults delete io.github.cheesycakeindustries.streifen exportZiel 2>/dev/null || true
+"$BIN" --preset Test "$S/a.jpg" "$S/b.jpg"
+"$BIN" --preset Test "$S/a.jpg"
+ls "$S"
+[ -f "$S/a Streifen.jpg" ] && [ -f "$S/a Streifen 2.jpg" ] && [ -f "$S/b Streifen.jpg" ] || { echo "❌ Stapel-Export"; fehler=1; }
+
+# Original in einem versteckten Zwischenordner (wie beim Ziehen aus Fotos) -> Bilder/Streifen
+P="$HOME/Pictures/Streifen"; rm -f "$P/temp-test Streifen"*.jpg
+cp "$T/foto.jpg" "$T/temp-test.jpg"
+"$BIN" --preset Test "$T/temp-test.jpg"
+[ -f "$P/temp-test Streifen.jpg" ] && [ ! -f "$T/temp-test Streifen.jpg" ] || { echo "❌ Export aus Temp-Ordner landet nicht in Bilder/Streifen"; fehler=1; }
+
+# Fester Ordner gewählt
+defaults write io.github.cheesycakeindustries.streifen exportZiel eigener
+defaults write io.github.cheesycakeindustries.streifen exportOrdner "$S/ziel"
+"$BIN" --preset Test "$S/b.jpg"
+[ -f "$S/ziel/b Streifen.jpg" ] || { echo "❌ Export in eigenen Ordner"; fehler=1; }
+defaults delete io.github.cheesycakeindustries.streifen exportZiel
+rm -rf "$S"
 
 [ $fehler = 0 ] && echo "✅ Alle Tests bestanden" || { echo "❌ Tests fehlgeschlagen"; exit 1; }

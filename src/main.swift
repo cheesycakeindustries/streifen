@@ -277,9 +277,54 @@ func speichern(_ b: Puffer, farbraum: CGColorSpace, eigenschaften: [CFString: An
     return CGImageDestinationFinalize(dest)
 }
 
+enum ExportZiel: String, CaseIterable, Identifiable {
+    case nebenOriginal, bilder, eigener
+    var id: String { rawValue }
+    var titel: String {
+        switch self {
+        case .nebenOriginal: return "Neben das Original"
+        case .bilder: return "Bilder › Streifen"
+        case .eigener: return "Eigener Ordner"
+        }
+    }
+}
+
+func standardOrdner() -> URL {
+    FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0].appendingPathComponent("Streifen")
+}
+
+/// Ordner, in denen niemand ein Ergebnis sucht: Fotos-Mediathek, Zwischenablagen beim Ziehen aus Apps usw.
+func istVersteckterOrt(_ dir: URL) -> Bool {
+    let p = dir.resolvingSymlinksInPath().path + "/"
+    let versteckt = [".photoslibrary/", "/var/folders/", "/private/tmp/", "/tmp/", "/Library/Containers/", "/Library/Caches/", "/Library/Group Containers/", "/.Trash/"]
+    return versteckt.contains { p.contains($0) } || !FileManager.default.isWritableFile(atPath: dir.path)
+}
+
+func exportOrdner(fuer url: URL) -> URL {
+    let d = UserDefaults.standard
+    var dir: URL
+    switch ExportZiel(rawValue: d.string(forKey: "exportZiel") ?? "") ?? .nebenOriginal {
+    case .nebenOriginal:
+        dir = url.deletingLastPathComponent()
+        if istVersteckterOrt(dir) { dir = standardOrdner() }
+    case .bilder:
+        dir = standardOrdner()
+    case .eigener:
+        if let pfad = d.string(forKey: "exportOrdner") { dir = URL(fileURLWithPath: pfad) } else { dir = standardOrdner() }
+    }
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+func anzeigePfad(_ u: URL) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let p = u.path
+    return p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
+}
+
 /// "Foto.jpg" -> "Foto Streifen.jpg", bei Bedarf "Foto Streifen 2.jpg" (nie überschreiben)
 func zielDatei(fuer url: URL) -> URL {
-    let dir = url.deletingLastPathComponent()
+    let dir = exportOrdner(fuer: url)
     let base = url.deletingPathExtension().lastPathComponent + " Streifen"
     var u = dir.appendingPathComponent(base + ".jpg")
     var n = 2
@@ -289,13 +334,20 @@ func zielDatei(fuer url: URL) -> URL {
     return u
 }
 
-func exportieren(_ url: URL, _ e: Einstellungen) -> String {
-    guard let g = laden(url) else { return "⚠️  \(url.lastPathComponent): konnte nicht gelesen werden" }
+func exportieren(_ url: URL, _ e: Einstellungen) -> (String, URL?) {
+    guard let g = laden(url) else { return ("⚠️  \(url.lastPathComponent): konnte nicht gelesen werden", nil) }
     let out = entzerren(g.puffer, e)
     let ziel = zielDatei(fuer: url)
-    return speichern(out, farbraum: g.farbraum, eigenschaften: g.eigenschaften, nach: ziel, qualitaet: e.qualitaet)
-        ? "✅  \(ziel.lastPathComponent) (\(out.w) × \(out.h))"
-        : "⚠️  \(url.lastPathComponent): konnte nicht gespeichert werden"
+    if speichern(out, farbraum: g.farbraum, eigenschaften: g.eigenschaften, nach: ziel, qualitaet: e.qualitaet) {
+        return ("✅  \(ziel.lastPathComponent) (\(out.w) × \(out.h)) in \(anzeigePfad(ziel.deletingLastPathComponent()))", ziel)
+    }
+    return ("⚠️  \(url.lastPathComponent): konnte nicht in \(anzeigePfad(ziel.deletingLastPathComponent())) gespeichert werden", nil)
+}
+
+struct Zeile: Identifiable {
+    let id = UUID()
+    let text: String
+    var url: URL? = nil
 }
 
 // MARK: - Presets
@@ -335,7 +387,31 @@ final class AppZustand: ObservableObject {
     @Published var presets: [Preset] = ladePresets() { didSet { sichernPresets(presets) } }
     @Published var vorschau: NSImage?
     @Published var vorschauInfo = ""
-    @Published var protokoll: [String] = []
+    @Published var protokoll: [Zeile] = []
+    @Published var exportZiel: ExportZiel = ExportZiel(rawValue: UserDefaults.standard.string(forKey: "exportZiel") ?? "") ?? .nebenOriginal {
+        didSet { UserDefaults.standard.set(exportZiel.rawValue, forKey: "exportZiel") }
+    }
+    @Published var exportOrdnerPfad: String? = UserDefaults.standard.string(forKey: "exportOrdner") {
+        didSet { UserDefaults.standard.set(exportOrdnerPfad, forKey: "exportOrdner") }
+    }
+
+    func ordnerWaehlen() {
+        let p = NSOpenPanel()
+        p.canChooseFiles = false
+        p.canChooseDirectories = true
+        p.canCreateDirectories = true
+        p.prompt = "Wählen"
+        p.message = "In welchen Ordner sollen die Streifen gespeichert werden?"
+        if p.runModal() == .OK, let u = p.url { exportOrdnerPfad = u.path; exportZiel = .eigener }
+    }
+
+    var zielBeschreibung: String {
+        switch exportZiel {
+        case .nebenOriginal: return "Gespeichert wird als JPEG neben das Original („… Streifen.jpg“). Kommt das Bild aus der Fotos-App oder einem Zwischenordner, landet es in Bilder › Streifen. Nichts wird überschrieben."
+        case .bilder: return "Gespeichert wird als JPEG in Bilder › Streifen. Nichts wird überschrieben."
+        case .eigener: return "Gespeichert wird als JPEG in \(exportOrdnerPfad.map { anzeigePfad(URL(fileURLWithPath: $0)) } ?? "Bilder › Streifen"). Nichts wird überschrieben."
+        }
+    }
     @Published var laeuft = false
 
     private var quelle: Geladen?
@@ -405,11 +481,11 @@ final class AppZustand: ObservableObject {
         guard !urls.isEmpty, !laeuft else { return }
         laeuft = true
         let e = self.e
-        protokoll.append("— Export \(urls.count) Bild(er) –")
+        protokoll.append(Zeile(text: "— Export \(urls.count) Bild(er) –"))
         Task.detached(priority: .userInitiated) {
             for u in urls {
-                let zeile = exportieren(u, e)
-                await MainActor.run { self.protokoll.append(zeile) }
+                let (text, ziel) = exportieren(u, e)
+                await MainActor.run { self.protokoll.append(Zeile(text: text, url: ziel)) }
             }
             await MainActor.run { self.laeuft = false }
         }
@@ -472,11 +548,18 @@ struct Inhalt: View {
                 if !m.protokoll.isEmpty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(Array(m.protokoll.suffix(200).enumerated()), id: \.offset) { _, z in
-                                Text(z).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading)
+                            ForEach(m.protokoll.suffix(200)) { z in
+                                HStack(spacing: 8) {
+                                    Text(z.text).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                    if let u = z.url {
+                                        Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+                                            .buttonStyle(.link).font(.caption)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
                             }
                         }
-                    }.frame(height: 70)
+                    }.frame(height: 90)
                 }
             }
             .padding(10)
@@ -505,7 +588,7 @@ struct Inhalt: View {
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in m.hinzufuegen(urls); return true }
-            Text("Exportiert wird als JPEG neben das Original („… Streifen.jpg“). Nichts wird überschrieben.")
+            Text(m.zielBeschreibung)
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(10)
@@ -547,13 +630,15 @@ struct Inhalt: View {
                 Divider()
                 Group {
                     Text("Format").font(.headline)
-                    Picker("", selection: $m.e.format) {
+                    Picker("", selection: Binding(
+                        get: { formate.first(where: { abs($0.wert - m.e.format) < 0.001 })?.wert ?? -1 },
+                        set: { m.e.format = $0 < 0 ? m.e.format + 0.01 : $0 })) {
                         ForEach(formate) { Text($0.name).tag($0.wert) }
-                        if !formate.contains(where: { abs($0.wert - m.e.format) < 0.001 }) {
-                            Text("Eigenes").tag(m.e.format)
-                        }
+                        Text("Eigenes").tag(-1.0)
                     }.labelsHidden()
-                    Regler(titel: "Eigenes Format", wert: $m.e.format, bereich: 1.2...4) { String(format: "%.2f : 1", $0) }
+                    if !formate.contains(where: { abs($0.wert - m.e.format) < 0.001 }) {
+                        Regler(titel: "Eigenes Format", wert: $m.e.format, bereich: 1.2...4) { String(format: "%.2f : 1", $0) }
+                    }
                     Regler(titel: "Ausschnitt höher / tiefer", wert: $m.e.verschieben, bereich: -0.6...0.6) {
                         String(format: "%+.0f %%", $0 * 100)
                     }
@@ -574,6 +659,17 @@ struct Inhalt: View {
                             Text("APS-C (23,5 mm)").tag(23.5)
                         }
                         Regler(titel: "JPEG-Qualität", wert: $m.e.qualitaet, bereich: 0.6...1) { "\(Int(($0 * 100).rounded())) %" }
+                        Picker("Speichern", selection: $m.exportZiel) {
+                            ForEach(ExportZiel.allCases) { Text($0.titel).tag($0) }
+                        }
+                        if m.exportZiel == .eigener {
+                            HStack {
+                                Text(m.exportOrdnerPfad.map { anzeigePfad(URL(fileURLWithPath: $0)) } ?? "Noch kein Ordner gewählt")
+                                    .font(.caption).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Button("Ordner wählen …") { m.ordnerWaehlen() }
+                            }
+                        }
                         Text("Brennweite feinjustieren, bis gerade Linien im Bild wirklich gerade sind.")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(.top, 6)
@@ -638,7 +734,7 @@ struct StreifenApp: App {
         // Streifen --preset "<Name>" <dateien …>   exportiert mit einem gespeicherten Preset
         if a.count >= 4, a[1] == "--preset" {
             guard let p = ladePresets().first(where: { $0.name == a[2] }) else { print("Preset nicht gefunden"); exit(1) }
-            for f in a[3...] { print(exportieren(URL(fileURLWithPath: f), p.e)) }
+            for f in a[3...] { print(exportieren(URL(fileURLWithPath: f), p.e).0) }
             exit(0)
         }
     }
