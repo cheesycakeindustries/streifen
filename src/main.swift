@@ -5,6 +5,7 @@ import SwiftUI
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
+import Photos
 
 // MARK: - Einstellungen
 
@@ -344,6 +345,24 @@ func exportieren(_ url: URL, _ e: Einstellungen) -> (String, URL?) {
     return ("⚠️  \(url.lastPathComponent): konnte nicht in \(anzeigePfad(ziel.deletingLastPathComponent())) gespeichert werden", nil)
 }
 
+/// Fügt die fertige Datei der Fotos-App hinzu (nur Hinzufügen, kein Lesen der Mediathek).
+/// EXIF und GPS stehen in der Datei, Fotos übernimmt Aufnahmedatum und Ort daraus.
+func zuFotos(_ url: URL) async -> String? {
+    let status: PHAuthorizationStatus = await withCheckedContinuation { c in
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { c.resume(returning: $0) }
+    }
+    guard status == .authorized || status == .limited else {
+        return "kein Zugriff auf Fotos – Systemeinstellungen › Datenschutz & Sicherheit › Fotos › Streifen erlauben"
+    }
+    return await withCheckedContinuation { c in
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+        }, completionHandler: { ok, err in
+            c.resume(returning: ok ? nil : (err?.localizedDescription ?? "unbekannter Fehler"))
+        })
+    }
+}
+
 struct Zeile: Identifiable {
     let id = UUID()
     let text: String
@@ -388,6 +407,9 @@ final class AppZustand: ObservableObject {
     @Published var vorschau: NSImage?
     @Published var vorschauInfo = ""
     @Published var protokoll: [Zeile] = []
+    @Published var inFotos: Bool = UserDefaults.standard.bool(forKey: "inFotos") {
+        didSet { UserDefaults.standard.set(inFotos, forKey: "inFotos") }
+    }
     @Published var exportZiel: ExportZiel = ExportZiel(rawValue: UserDefaults.standard.string(forKey: "exportZiel") ?? "") ?? .nebenOriginal {
         didSet { UserDefaults.standard.set(exportZiel.rawValue, forKey: "exportZiel") }
     }
@@ -481,11 +503,18 @@ final class AppZustand: ObservableObject {
         guard !urls.isEmpty, !laeuft else { return }
         laeuft = true
         let e = self.e
+        let fotos = inFotos
         protokoll.append(Zeile(text: "— Export \(urls.count) Bild(er) –"))
         Task.detached(priority: .userInitiated) {
             for u in urls {
                 let (text, ziel) = exportieren(u, e)
                 await MainActor.run { self.protokoll.append(Zeile(text: text, url: ziel)) }
+                if fotos, let ziel {
+                    let fehler = await zuFotos(ziel)
+                    await MainActor.run {
+                        self.protokoll.append(Zeile(text: fehler == nil ? "   📷 in die Fotos-App übernommen" : "⚠️  Fotos: \(fehler!)"))
+                    }
+                }
             }
             await MainActor.run { self.laeuft = false }
         }
@@ -545,6 +574,8 @@ struct Inhalt: View {
                         .disabled(m.dateien.isEmpty || m.laeuft)
                         .keyboardShortcut(.defaultAction)
                 }
+                Toggle("Auch zur Fotos-App hinzufügen", isOn: $m.inFotos)
+                    .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .trailing)
                 if !m.protokoll.isEmpty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {

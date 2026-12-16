@@ -31,6 +31,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$VERSION</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSPhotoLibraryAddUsageDescription</key><string>Streifen legt die fertigen Panoramastreifen in der Fotos-App ab, wenn du das einschaltest.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Streifen legt die fertigen Panoramastreifen in der Fotos-App ab, wenn du das einschaltest.</string>
 <key>CFBundleDocumentTypes</key><array><dict>
   <key>CFBundleTypeName</key><string>Bild</string>
   <key>CFBundleTypeRole</key><string>Viewer</string>

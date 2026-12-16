@@ -10,6 +10,7 @@ Kleine Mac-App, die Fotos vom Fisheye (gebaut für das **Zenitar 16 mm f/2.8** a
 - **Vorschau** ändert sich sofort beim Schieben der Regler
 - **Presets** speichern, z. B. „Straße“ oder „Landschaft“
 - **Stapel-Export:** Fotos ins Fenster ziehen, „Alle exportieren“. Die Bilder landen als `… Streifen.jpg` neben dem Original. Nichts wird überschrieben, EXIF und GPS bleiben erhalten.
+- **Fotos-App:** Auf Wunsch landet jeder Streifen zusätzlich in der Fotos-App, mit Datum und Ort des Originals.
 
 ## Arbeitsablauf
 
