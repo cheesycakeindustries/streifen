@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streifen</title>
+<meta name="claude:search" content="Streifen entzerrt Fisheye-Fotos im Browser und schneidet sie als Panoramastreifen zu, zum Beispiel im XPan-Format 65:24. Man wählt JPEGs, stellt Projektion, Bildwinkel, Format, Neigung und Horizont mit Reglern und Live-Vorschau ein, speichert Presets und exportiert alle Bilder mit erhaltenen EXIF- und GPS-Daten. Dunkle Bildbearbeitungs-Oberfläche mit großer Vorschau und Reglerleiste, ähnlich einem Lightroom-Modul für Objektivkorrektur.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efece7,#121214);--panel:light-dark(#fbfaf8,#1b1b1f);--stage:#0c0c0e;--ink:light-dark(#1c1b19,#ecebe8);--mute:light-dark(#6a665f,#9a978f);--line:light-dark(#d6d1c8,#2c2c31);--acc:#f08a24;--acc2:light-dark(#b85c0a,#ffb15c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.pri{background:var(--acc);border-color:var(--acc);color:#1a0f02;font-weight:700}
+select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:12px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:32px;line-height:1.05;font-weight:700;letter-spacing:-.01em}
+header h1 span{display:inline-block;width:46px;height:17px;margin-right:10px;border-radius:4px;background:linear-gradient(#fbb45a,#ec6f3c 60%,#4d3459);vertical-align:3px}
+header p{margin:0;color:var(--mute);flex:1 1 260px;font-size:15px}
+label.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;background:var(--acc);color:#1a0f02;font-weight:700;cursor:pointer}
+label.btn input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<header>
+  <h1><span aria-hidden="true"></span>Streifen</h1>
+  <p>Fisheye entzerren und als Panoramastreifen sichern. Die Bilder werden nur auf diesem Gerät gerechnet.</p>
+  <label class="btn">Fotos wählen<input id="pick" type="file" accept="image/jpeg,image/png,image/heic,image/*" multiple></label>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 350px;height:calc(100dvh - 70px)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);height:auto}#stage{min-height:56vw}}
+.work{display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
+#stage{position:relative;flex:1;min-height:320px;background:var(--stage);display:grid;place-items:center;padding:16px;overflow:hidden}
+#wrap{position:relative;line-height:0}
+#gl{display:block;max-width:100%;border-radius:3px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#grid{position:absolute;inset:0;pointer-events:none;display:none;background-image:linear-gradient(rgba(255,255,255,.45) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.45) 1px,transparent 1px);background-size:calc(100%/8) calc(100%/4);border:1px solid rgba(255,255,255,.45)}
+#grid.on{display:block}
+#demo{position:absolute;left:16px;bottom:12px;margin:0;font-size:13px;color:#cfcac2;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:6px;line-height:1.4}
+#drop{position:absolute;inset:0;display:none;place-items:center;background:rgba(240,138,36,.25);border:3px dashed var(--acc);font-size:22px;font-weight:700;color:#fff}
+#stage.over #drop{display:grid}
+#files{display:flex;gap:8px;overflow-x:auto;padding:10px 16px;border-top:1px solid var(--line);scroll-snap-type:x mandatory}
+#files:empty{display:none}
+.f{flex:none;display:flex;align-items:center;gap:4px;scroll-snap-align:start;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding-left:12px;max-width:240px}
+.f.sel{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.f b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;padding:12px 0}
+.f i{font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap}
+.f button{border:0;background:none;min-height:44px;width:40px;padding:0;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 16px;border-top:1px solid var(--line)}
+#info{flex:1 1 220px;color:var(--mute);font-size:14px}
+#log{padding:0 16px 12px;font-size:14px;color:var(--mute);margin:0;list-style:none}
+#log li.ok{color:var(--ink)}#log li.err{color:#e5484d}
+#saved{display:none;gap:10px;flex-wrap:wrap;padding:0 16px 16px}
+#saved.on{display:flex}#saved img{height:90px;border-radius:4px}
+#saved p{flex-basis:100%;margin:0;font-size:14px;color:var(--mute)}
+</style>
+<main>
+<section class="work">
+  <div id="stage">
+    <div id="wrap"><canvas id="gl" width="10" height="4" aria-label="Vorschau des entzerrten Streifens"></canvas><div id="grid"></div></div>
+    <p id="demo">Beispielbild, bis du eigene Fotos wählst</p>
+    <div id="drop">Fotos hier ablegen</div>
+  </div>
+  <div id="files"></div>
+  <div class="bar">
+    <span id="info"></span>
+    <button id="saveOne" disabled>Dieses sichern</button>
+    <button id="saveAll" class="pri" disabled>Alle sichern</button>
+    <button id="saveZip" disabled>Alle als ZIP</button>
+  </div>
+  <ul id="log" aria-live="polite"></ul>
+  <div id="saved"><p>Bild antippen und halten, dann „Zu Fotos hinzufügen“.</p></div>
+</section>
+
+<style>
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:18px;overflow-y:auto}
+@media(max-width:860px){aside{border-left:0;border-top:1px solid var(--line)}}
+aside h2{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--mute)}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--bg);padding:4px;border-radius:12px}
+.seg button{border:0;background:none;padding:0 2px;font-size:13px;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#1a0f02;font-weight:700}
+.hint{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.r{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;margin-top:10px}
+.r label{font-size:15px}.r output{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px}
+.r input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:32px}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row select{flex:1 1 140px}
+#pname{flex:1 1 140px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px}
+details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px}.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.sel2{display:grid;gap:4px;margin-top:10px;font-size:15px}
+</style>
+<aside>
+  <div>
+    <h2>Preset</h2>
+    <div class="row"><select id="preset" aria-label="Preset laden"></select><button id="pdel" title="Gewähltes Preset löschen">Löschen</button></div>
+    <div class="row" style="margin-top:8px"><input id="pname" placeholder="Name, z. B. Straße" aria-label="Name für neues Preset"><button id="psave">Sichern</button></div>
+  </div>
+  <div>
+    <h2>Projektion</h2>
+    <div class="seg" id="proj"></div>
+    <p class="hint" id="projHint"></p>
+    <div id="sl1"></div>
+  </div>
+  <div>
+    <h2>Format und Ausrichtung</h2>
+    <div class="sel2"><label for="fmt">Format</label><select id="fmt"></select></div>
+    <div id="sl2"></div>
+    <p class="hint">Neigung: minus, wenn die Kamera nach oben zeigte (stürzende Linien), plus, wenn sie nach unten zeigte. Doppelt tippen setzt einen Regler zurück.</p>
+  </div>
+  <details>
+    <summary>Objektiv und Export</summary>
+    <div id="sl3"></div>
+    <div class="sel2"><label for="model">Abbildung</label><select id="model"><option value="0">Flächentreu (Zenitar)</option><option value="1">Winkeltreu</option></select></div>
+    <div class="sel2"><label for="sensor">Sensor</label><select id="sensor"><option value="36">Kleinbild (36 mm)</option><option value="23.5">APS-C (23,5 mm)</option></select></div>
+    <div class="sel2"><label for="rot">Foto drehen</label><select id="rot"><option value="auto">Automatisch</option><option value="0">Nicht drehen</option><option value="1">90° rechts</option><option value="2">180°</option><option value="3">90° links</option></select></div>
+    <label class="chk"><input type="checkbox" id="gridOn"> Hilfslinien</label>
+    <p class="hint">Brennweite in kleinen Schritten verstellen, bis Senkrechte am Rand wirklich gerade sind.</p>
+  </details>
+  <button id="reset">Alles zurücksetzen</button>
+</aside>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEF = {proj:0, staerke:1, hfov:120, aspect:65/24, shift:0, pitch:0, roll:0, f:16, model:0, sensor:36, q:0.92, rot:'auto', grid:false};
+const PROJ = [
+  ['Zylindrisch','Senkrechte stehen gerade, der Streifen wirkt weit und ruhig: der klassische Panoramalook.'],
+  ['Normal','Alle geraden Linien bleiben gerade wie bei einem normalen Weitwinkel. Die Ränder werden stark gezogen.'],
+  ['Panini','Mittelweg: Senkrechte und Linien durch die Mitte bleiben gerade, Proportionen wirken natürlich. Gut für Straßen und Architektur.'],
+  ['Fisheye','Bleibt ein Fisheye und wird nur auf das Format zugeschnitten.']];
+const FMT = [['65:24 (XPan)',65/24],['3:1',3],['2:1',2],['16:9',16/9],['3:2',1.5]];
+const SL1 = [['staerke','Stärke',0,1,.01,v=>Math.round(v*100)+' %'],['hfov','Bildwinkel',30,179,1,v=>Math.round(v)+'°']];
+const SL2 = [['aspect','Seitenverhältnis',1.2,4,.01,v=>v.toFixed(2).replace('.',',')+' : 1'],['shift','Ausschnitt höher / tiefer',-.6,.6,.01,v=>(v>0?'+':'')+Math.round(v*100)+' %'],
+  ['pitch','Neigung',-25,25,.5,v=>(v>0?'+':'')+v.toFixed(1).replace('.',',')+'°'],['roll','Horizont drehen',-10,10,.1,v=>(v>0?'+':'')+v.toFixed(1).replace('.',',')+'°']];
+const SL3 = [['f','Brennweite',8,24,.1,v=>v.toFixed(1).replace('.',',')+' mm'],['q','JPEG-Qualität',.6,1,.01,v=>Math.round(v*100)+' %']];
+const BASEPRESETS = [
+  {name:'Landschaft (zylindrisch)', e:{...DEF, hfov:130}},
+  {name:'Straße (Panini)', e:{...DEF, proj:2, hfov:110}},
+  {name:'Fisheye-Charakter', e:{...DEF, staerke:.6, hfov:130}}];
+
+const store = {get(k,d){try{const v=localStorage.getItem('streifen.'+k);return v?JSON.parse(v):d}catch(_){return d}},
+  set(k,v){try{localStorage.setItem('streifen.'+k,JSON.stringify(v))}catch(_){}}};
+let e = {...DEF, ...store.get('last', {})};
+let presets = store.get('presets', BASEPRESETS);
+
+/* ---------- Mathe (identisch mit tests/proto.py) ---------- */
+const rad = d => d*Math.PI/180;
+const rMM = (t,e) => e.model==0 ? 2*e.f*Math.sin(t/2) : e.f*t;
+const thR = (r,e) => e.model==0 ? 2*Math.asin(Math.max(-1,Math.min(1,r/(2*e.f)))) : r/e.f;
+function plan(W,H,e){
+  const p = e.sensor/Math.max(W,H), hf = rad(e.hfov), fp = e.f/p;
+  let wo = [fp*hf, 2*fp*Math.tan(hf/2), fp*4*Math.tan(hf/4), 2*rMM(hf/2,e)/p][e.proj];
+  wo = Math.min(wo, 1.6*Math.max(W,H));
+  wo = Math.max(1, Math.floor(wo+.5)); const ho = Math.max(1, Math.floor(wo/e.aspect+.5));
+  return {wo, ho, p, hf};
+}
+const maxHfov = (W,H,e) => 2*thR(e.sensor/2*W/Math.max(W,H), e)*180/Math.PI;
+
+/* ---------- WebGL ---------- */
+const VS = `#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D T;uniform vec2 uTex,uSrc,uOut,uCan;uniform int uProj,uModel,uRot;
+uniform float uF,uP,uHf,uK,uSc,uT,uShift,cb,sb,ca,sa;out vec4 o;
+float rMM(float t){return uModel==0?2.*uF*sin(t*.5):uF*t;}
+float thR(float r){return uModel==0?2.*asin(clamp(r/(2.*uF),-1.,1.)):r/uF;}
+vec2 src(vec3 d){float y1=d.y*cb-d.z*sb,z1=d.y*sb+d.z*cb;float x2=d.x*ca-y1*sa,y2=d.x*sa+y1*ca;
+ float n=length(vec3(x2,y2,z1));float th=acos(clamp(z1/n,-1.,1.));float ps=atan(y2,x2);float r=rMM(th)/uP;
+ return uSrc*.5+r*vec2(cos(ps),sin(ps));}
+void main(){
+ vec2 uv=vec2(gl_FragCoord.x,uCan.y-gl_FragCoord.y)*uOut/uCan;
+ float du=uv.x-uOut.x*.5,dv=uv.y-uOut.y*.5+uShift*uOut.y;
+ float rr=length(vec2(du,dv))*uK*uP;float th=thR(rr),ps=atan(dv,du);
+ vec2 s=src(vec3(sin(th)*cos(ps),sin(th)*sin(ps),cos(th)));
+ if(uProj!=3){vec2 q;
+  if(uProj==0){float lon=du/uSc;q=src(vec3(sin(lon),dv/uSc,cos(lon)));}
+  else if(uProj==1){q=src(vec3(du/uSc,dv/uSc,1.));}
+  else{float lon=2.*atan(du/uSc*.5);float S=2./(1.+cos(lon));q=src(vec3(sin(lon),dv/uSc/S,cos(lon)));}
+  s=mix(s,q,uT);}
+ if(s.x<.5||s.y<.5||s.x>=uSrc.x-.5||s.y>=uSrc.y-.5){o=vec4(0,0,0,1);return;}
+ vec2 t=s;
+ if(uRot==1)t=vec2(s.y,uTex.y-s.x);else if(uRot==2)t=uTex-s;else if(uRot==3)t=vec2(uTex.x-s.y,s.x);
+ o=vec4(texture(T,t/uTex).rgb,1);}`;
+
+function makeRenderer(canvas){
+  const gl = canvas.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false,premultipliedAlpha:false,alpha:false});
+  if(!gl) return null;
+  const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(x));return x};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  gl.useProgram(pr);
+  const U={};for(const n of ['T','uTex','uSrc','uOut','uCan','uProj','uModel','uRot','uF','uP','uHf','uK','uSc','uT','uShift','cb','sb','ca','sa'])U[n]=gl.getUniformLocation(pr,n);
+  const tex=gl.createTexture();
+  const maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE), maxView=Math.min(...gl.getParameter(gl.MAX_VIEWPORT_DIMS), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  let tw=0, th=0;
+  return {gl, maxTex, maxView,
+    upload(img){ // ImageBitmap oder Canvas
+      gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      tw=img.width; th=img.height;
+    },
+    get size(){return [tw,th]},
+    draw(e, rot, cw, ch){
+      const W = rot%2 ? th : tw, H = rot%2 ? tw : th;
+      const {wo,ho,p,hf} = plan(W,H,e);
+      canvas.width=cw; canvas.height=ch; gl.viewport(0,0,cw,ch);
+      const b=rad(e.pitch), a=rad(e.roll);
+      const sc=[wo/hf,(wo/2)/Math.tan(hf/2),(wo/2)/(2*Math.tan(hf/4)),1][e.proj];
+      gl.uniform1i(U.T,0);gl.uniform2f(U.uTex,tw,th);gl.uniform2f(U.uSrc,W,H);gl.uniform2f(U.uOut,wo,ho);gl.uniform2f(U.uCan,cw,ch);
+      gl.uniform1i(U.uProj,e.proj);gl.uniform1i(U.uModel,e.model);gl.uniform1i(U.uRot,rot);
+      gl.uniform1f(U.uF,e.f);gl.uniform1f(U.uP,p);gl.uniform1f(U.uHf,hf);gl.uniform1f(U.uK,rMM(hf/2,e)/p/(wo/2));gl.uniform1f(U.uSc,sc);
+      gl.uniform1f(U.uT,e.staerke);gl.uniform1f(U.uShift,e.shift);
+      gl.uniform1f(U.cb,Math.cos(b));gl.uniform1f(U.sb,Math.sin(b));gl.uniform1f(U.ca,Math.cos(a));gl.uniform1f(U.sa,Math.sin(a));
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      return {wo,ho,W,H};
+    }};
+}
+
+/* ---------- JPEG-Metadaten ---------- */
+const asc=(u,s,n)=>{let t='';for(let i=0;i<n&&s+i<u.length;i++)t+=String.fromCharCode(u[s+i]);return t};
+function segments(u){ // [{m,s,e}] bis SOS
+  const out=[]; let i=2;
+  while(i+4<=u.length && u[i]===0xFF){
+    const m=u[i+1]; if(m===0xFF){i++;continue}
+    if(m===0xD8||(m>=0xD0&&m<=0xD7)||m===0x01){i+=2;continue}
+    if(m===0xD9) break;
+    const len=(u[i+2]<<8)|u[i+3]; out.push({m,s:i,e:i+2+len});
+    if(m===0xDA) break; i+=2+len;
+  }
+  return out;
+}
+function parseMeta(buf){
+  const u=new Uint8Array(buf), r={ori:1};
+  if(u[0]!==0xFF||u[1]!==0xD8) return r;
+  for(const g of segments(u)){
+    if(g.m>=0xC0&&g.m<=0xCF&&g.m!==0xC4&&g.m!==0xC8&&g.m!==0xCC){r.h=(u[g.s+5]<<8)|u[g.s+6]; r.w=(u[g.s+7]<<8)|u[g.s+8];}
+    if(g.m===0xE1&&asc(u,g.s+4,6)==='Exif\0\0'&&!r.exif) r.exif=u.slice(g.s,g.e);
+    if(g.m===0xE1&&asc(u,g.s+4,29)==='http://ns.adobe.com/xap/1.0/\0'&&!r.xmp) r.xmp=u.slice(g.s,g.e);
+  }
+  if(r.exif) try{tiff(r)}catch(_){r.exif=null}
+  return r;
+}
+function tiff(r){
+  const u=r.exif, d=new DataView(u.buffer,u.byteOffset,u.byteLength), T=10, le=d.getUint16(T)===0x4949;
+  const g16=o=>d.getUint16(T+o,le), g32=o=>d.getUint32(T+o,le);
+  const ifd=o=>{const n=g16(o),a=[];for(let k=0;k<n;k++){const p=o+2+12*k;a.push({tag:g16(p),type:g16(p+2),p})}return {a,next:o+2+12*n}};
+  const i0=ifd(g32(4)); r.nextPos=T+i0.next; r.le=le; r.pos={};
+  let gps=0, ex=0;
+  for(const x of i0.a){if(x.tag===0x112){r.ori=g16(x.p+8);r.pos.ori=T+x.p+8} if(x.tag===0x8825)gps=g32(x.p+8); if(x.tag===0x8769)ex=g32(x.p+8);}
+  if(ex) for(const x of ifd(ex).a) if(x.tag===0xA002||x.tag===0xA003) r.pos[x.tag]={p:T+x.p+8,type:x.type};
+  if(gps){const G={};for(const x of ifd(gps).a)G[x.tag]=x;
+    const rat=x=>{const o=g32(x.p+8);return [0,1,2].map(i=>g32(o+8*i)/(g32(o+8*i+4)||1))};
+    if(G[2]&&G[4]){const la=rat(G[2]),lo=rat(G[4]);const v=a=>a[0]+a[1]/60+a[2]/3600;
+      let lat=v(la),lon=v(lo); if(G[1]&&String.fromCharCode(u[T+G[1].p+8])==='S')lat=-lat; if(G[3]&&String.fromCharCode(u[T+G[3].p+8])==='W')lon=-lon;
+      if(lat||lon) r.gps=[lat,lon];}}
+}
+function patchedExif(r,w,h){
+  const u=r.exif.slice(), d=new DataView(u.buffer), le=r.le;
+  if(r.pos.ori) d.setUint16(r.pos.ori,1,le);
+  d.setUint32(r.nextPos,0,le); // Vorschaubild weglassen, es passt nicht mehr
+  for(const [t,v] of [[0xA002,w],[0xA003,h]]){const x=r.pos[t]; if(!x)continue; if(x.type===3&&v<65536)d.setUint16(x.p,v,le); else if(x.type===4)d.setUint32(x.p,v,le);}
+  return u;
+}
+function patchedXmp(x){
+  const u=x.slice(), key=[...'tiff:Orientation'].map(c=>c.charCodeAt(0));
+  for(let i=0;i<u.length-key.length-3;i++){
+    let ok=true; for(let k=0;k<key.length;k++) if(u[i+k]!==key[k]){ok=false;break}
+    if(!ok) continue; let j=i+key.length;
+    if(u[j]===0x3D&&(u[j+1]===0x22||u[j+1]===0x27)&&u[j+2]>=0x31&&u[j+2]<=0x38) u[j+2]=0x31;
+    else if(u[j]===0x3E&&u[j+1]>=0x31&&u[j+1]<=0x38) u[j+1]=0x31;
+  }
+  return u;
+}
+function withMeta(jpg,r,w,h){ // JPEG aus dem Canvas + EXIF/XMP des Originals
+  const u=new Uint8Array(jpg); if(!r.exif&&!r.xmp) return u;
+  const segs=segments(u), keep=[], head=[];
+  for(const g of segs){ if(g.m===0xDA) break; if(g.m===0xE1) continue; (g.m===0xE0?head:keep).push(u.subarray(g.s,g.e)); }
+  const sos=segs.find(g=>g.m===0xDA); if(!sos) return u;
+  const parts=[u.subarray(0,2),...head]; if(r.exif)parts.push(patchedExif(r,w,h)); if(r.xmp)parts.push(patchedXmp(r.xmp));
+  parts.push(...keep,u.subarray(sos.s));
+  const out=new Uint8Array(parts.reduce((s,p)=>s+p.length,0)); let o=0; for(const p of parts){out.set(p,o);o+=p.length}
+  return out;
+}
+
+/* ---------- ZIP (ohne Kompression) ---------- */
+const CRC=new Uint32Array(256).map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0});
+const crc32=u=>{let c=~0;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return ~c>>>0};
+function zip(files){ // [{name, data:Uint8Array}]
+  const enc=new TextEncoder(), loc=[], cen=[]; let off=0;
+  for(const f of files){
+    const n=enc.encode(f.name), c=crc32(f.data), L=new DataView(new ArrayBuffer(30));
+    L.setUint32(0,0x04034b50,true);L.setUint16(4,20,true);L.setUint16(6,0x800,true);L.setUint32(14,c,true);L.setUint32(18,f.data.length,true);L.setUint32(22,f.data.length,true);L.setUint16(26,n.length,true);
+    const C=new DataView(new ArrayBuffer(46));
+    C.setUint32(0,0x02014b50,true);C.setUint16(4,20,true);C.setUint16(6,20,true);C.setUint16(8,0x800,true);C.setUint32(16,c,true);C.setUint32(20,f.data.length,true);C.setUint32(24,f.data.length,true);C.setUint16(28,n.length,true);C.setUint32(42,off,true);
+    loc.push(new Uint8Array(L.buffer),n,f.data); cen.push(new Uint8Array(C.buffer),n); off+=30+n.length+f.data.length;
+  }
+  const cs=cen.reduce((s,p)=>s+p.length,0), E=new DataView(new ArrayBuffer(22));
+  E.setUint32(0,0x06054b50,true);E.setUint16(8,files.length,true);E.setUint16(10,files.length,true);E.setUint32(12,cs,true);E.setUint32(16,off,true);
+  return new Blob([...loc,...cen,new Uint8Array(E.buffer)],{type:'application/zip'});
+}
+
+/* ---------- Beispielbild: Häuserzeile durch ein Fisheye ---------- */
+function demoImage(){
+  const W=1500,H=1000,c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d'),im=x.createImageData(W,H),D=im.data,p=36/W,f=16;
+  const hs=[];for(let i=0;i<60;i++){const s=Math.sin(i*12.9898)*43758.5453;hs.push(8+Math.abs(s-Math.floor(s))*38)}
+  for(let v=0;v<H;v++)for(let u=0;u<W;u++){
+    const dx=(u+.5-W/2)*p,dy=(v+.5-H/2)*p,r=Math.hypot(dx,dy),th=2*Math.asin(Math.min(1,r/(2*f))),ps=Math.atan2(dy,dx);
+    const X=Math.sin(th)*Math.cos(ps),Y=Math.sin(th)*Math.sin(ps),Z=Math.cos(th);
+    const lon=Math.atan2(X,Z)*180/Math.PI,el=Math.atan2(-Y,Math.hypot(X,Z))*180/Math.PI;
+    const k=Math.floor((lon+180)/6),hb=hs[k%60],i=(v*W+u)*4;let R,G,B;
+    if(el<-4){const t=Math.min(1,(-el)/60);R=70+30*t;G=70+28*t;B=74+26*t; if(Math.abs(((lon+3)%12+12)%12-6)<.25&&el<-6){R=G=230;B=120}}
+    else if(el<hb){const wl=((lon%6)+6)%6,wv=((el%3)+3)%3,win=wl>.8&&wl<5.2&&(Math.floor(wl*1.2)%2===0)&&wv>.9&&wv<2.2&&el>0;
+      const shade=40+(k*37%60);R=shade+60;G=shade+35;B=shade+30; if(win){R=250;G=200;B=120} if(wl<.12){R=G=B=30}}
+    else{const t=Math.max(0,Math.min(1,el/80));R=250-150*t;G=180-60*t;B=120+100*t}
+    D[i]=R;D[i+1]=G;D[i+2]=B;D[i+3]=255;}
+  x.putImageData(im,0,0);return c;
+}
+
+/* ---------- Zustand und Oberfläche ---------- */
+const items=[]; let cur=-1, autoRot=0, preview=null, exporter=null, busy=false;
+const log=(t,cls)=>{const li=document.createElement('li');li.textContent=t;if(cls)li.className=cls;$('log').prepend(li);while($('log').children.length>40)$('log').lastChild.remove()};
+const rotNow=()=>e.rot==='auto'?autoRot:+e.rot;
+
+function sliderHTML(list){return list.map(([k,l,mi,ma,st])=>`<div class="r"><label for="s_${k}">${l}</label><output id="o_${k}"></output><input type="range" id="s_${k}" min="${mi}" max="${ma}" step="${st}"></div>`).join('')}
+$('sl1').innerHTML=sliderHTML(SL1);$('sl2').innerHTML=sliderHTML(SL2);$('sl3').innerHTML=sliderHTML(SL3);
+$('proj').innerHTML=PROJ.map((p,i)=>`<button data-p="${i}" aria-pressed="false">${p[0]}</button>`).join('');
+$('fmt').innerHTML=FMT.map(([n,v])=>`<option value="${v}">${n}</option>`).join('')+'<option value="x">Eigenes</option>';
+const ALL=[...SL1,...SL2,...SL3];
+
+function syncUI(){
+  for(const [k,,,,,fm] of ALL){$('s_'+k).value=e[k];$('o_'+k).textContent=fm(e[k])}
+  for(const b of $('proj').children)b.setAttribute('aria-pressed',+b.dataset.p===e.proj);
+  $('projHint').textContent=PROJ[e.proj][1];
+  $('s_staerke').parentElement.style.display=e.proj===3?'none':'';
+  const fm=FMT.find(([,v])=>Math.abs(v-e.aspect)<.005); $('fmt').value=fm?String(fm[1]):'x';
+  $('s_aspect').parentElement.style.display=fm?'none':'';
+  $('model').value=e.model;$('sensor').value=e.sensor;$('rot').value=e.rot;$('gridOn').checked=e.grid;$('grid').classList.toggle('on',e.grid);
+  if(preview&&preview.size[0]){const [tw,th]=preview.size,r=rotNow(),W=r%2?th:tw,H=r%2?tw:th;
+    $('s_hfov').max=Math.max(31,Math.min(e.proj===1?150:179,Math.floor(maxHfov(W,H,e))));}
+  $('preset').innerHTML='<option value="">Preset wählen …</option>'+presets.map((p,i)=>`<option value="${i}"></option>`).join('');
+  [...$('preset').options].slice(1).forEach((o,i)=>o.textContent=presets[i].name);
+}
+let raf=0;
+function changed(){store.set('last',e);syncUI();cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}
+
+for(const [k] of ALL){const s=$('s_'+k);s.addEventListener('input',()=>{e[k]=+s.value;changed()});s.addEventListener('dblclick',()=>{e[k]=DEF[k];changed()})}
+$('proj').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b){e.proj=+b.dataset.p;changed()}});
+$('fmt').addEventListener('change',()=>{const v=$('fmt').value;if(v!=='x')e.aspect=+v;else $('s_aspect').parentElement.style.display='';changed();if(v==='x')$('s_aspect').parentElement.style.display=''});
+$('model').addEventListener('change',()=>{e.model=+$('model').value;changed()});
+$('sensor').addEventListener('change',()=>{e.sensor=+$('sensor').value;changed()});
+$('rot').addEventListener('change',()=>{e.rot=$('rot').value;changed()});
+$('gridOn').addEventListener('change',()=>{e.grid=$('gridOn').checked;changed()});
+$('reset').addEventListener('click',()=>{e={...DEF};changed()});
+$('preset').addEventListener('change',()=>{const p=presets[+$('preset').value];if(p){e={...DEF,...p.e,rot:e.rot,grid:e.grid};changed();log('Preset „'+p.name+'“ geladen')}});
+$('psave').addEventListener('click',()=>{const n=$('pname').value.trim();if(!n){$('pname').focus();return}
+  const i=presets.findIndex(p=>p.name===n),p={name:n,e:{...e}}; if(i>=0)presets[i]=p;else presets.push(p);
+  store.set('presets',presets);$('pname').value='';syncUI();log('Preset „'+n+'“ gesichert','ok')});
+$('pdel').addEventListener('click',()=>{const i=+$('preset').value;if($('preset').value===''){log('Erst oben ein Preset wählen, dann löschen.');return}
+  const n=presets[i].name;presets.splice(i,1);store.set('presets',presets);syncUI();log('Preset „'+n+'“ gelöscht')});
+
+function draw(){
+  if(!preview||!preview.size[0])return;
+  const st=$('stage'),r=rotNow(),[tw,th]=preview.size,W=r%2?th:tw,H=r%2?tw:th,{wo,ho}=plan(W,H,e);
+  const aw=st.clientWidth-32,ah=Math.max(200,st.clientHeight-32),s=Math.min(aw/wo,ah/ho);
+  const cssW=Math.max(50,Math.floor(wo*s)),cssH=Math.max(20,Math.floor(ho*s)),dpr=Math.min(2,devicePixelRatio||1);
+  const cw=Math.min(Math.round(cssW*dpr),wo,preview.maxView),ch=Math.max(1,Math.round(cw*ho/wo));
+  preview.draw(e,r,cw,ch);
+  const c=$('gl');c.style.width=cssW+'px';c.style.height=cssH+'px';
+  const ex=exportSize(wo,ho);
+  $('info').textContent=items.length?`Export ${ex[0]} × ${ex[1]} Pixel (${(ex[0]*ex[1]/1e6).toFixed(1).replace('.',',')} MP)`:'';
+}
+new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}).observe($('stage'));
+
+const MAXPX=16e6; // Grenze für Bilder in Safari auf iPhone/iPad
+function exportSize(wo,ho){const lim=exporter?exporter.maxView:8192;const s=Math.min(1,Math.sqrt(MAXPX/(wo*ho)),lim/wo,lim/ho);return [Math.max(1,Math.round(wo*s)),Math.max(1,Math.round(ho*s))]}
+
+async function bitmap(file){
+  try{return await createImageBitmap(file,{imageOrientation:'from-image'})}catch(_){}
+  const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();return im}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+function guessRot(meta,bmp){ // hat der Browser die EXIF-Drehung schon angewandt?
+  const o=meta.ori;if(!(o===6||o===8)||!meta.w)return 0;
+  const notTurned=bmp.width===meta.w&&bmp.height===meta.h&&meta.w!==meta.h;
+  return notTurned?(o===6?1:3):0;
+}
+async function loadInto(rend,it){
+  const bmp=await bitmap(it.file);
+  if(Math.max(bmp.width,bmp.height)>rend.maxTex) throw new Error(`Bild ist zu groß für dieses Gerät (${bmp.width} × ${bmp.height}, höchstens ${rend.maxTex})`);
+  rend.upload(bmp); const r=guessRot(it.meta,bmp); if(bmp.close)bmp.close(); return r;
+}
+async function select(i){
+  cur=i; renderFiles(); $('demo').style.display='none';
+  try{autoRot=await loadInto(preview,items[i]);syncUI();draw()}catch(err){log(items[i].name+': '+err.message,'err')}
+}
+function renderFiles(){
+  $('files').innerHTML=items.map((it,i)=>`<div class="f${i===cur?' sel':''}"><b data-i="${i}" tabindex="0" role="button"></b><i>${it.meta.gps?'📍 mit Ort':it.meta.exif?'ohne Ort':''}</i><button data-x="${i}" aria-label="Aus der Liste nehmen">×</button></div>`).join('');
+  [...$('files').querySelectorAll('b')].forEach(b=>b.textContent=items[+b.dataset.i].name);
+  const n=items.length;$('saveOne').disabled=busy||cur<0;$('saveAll').disabled=$('saveZip').disabled=busy||!n;
+  $('saveAll').textContent=n>1?`Alle ${n} sichern`:'Alle sichern';
+}
+$('files').addEventListener('click',ev=>{const b=ev.target.closest('[data-i]'),x=ev.target.closest('[data-x]');
+  if(b&&!busy)select(+b.dataset.i);
+  if(x&&!busy){const i=+x.dataset.x;items.splice(i,1);
+    if(!items.length){cur=-1;renderFiles();showDemo();return}
+    if(cur===i)select(Math.min(i,items.length-1));else{if(cur>i)cur--;renderFiles()}}});
+$('files').addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.dataset.i){ev.preventDefault();select(+ev.target.dataset.i)}});
+
+async function addFiles(list){
+  const imgs=[...list].filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|heic|tiff?)$/i.test(f.name));
+  for(const f of imgs){ const meta=parseMeta(await f.slice(0,262144).arrayBuffer()); items.push({file:f,name:f.name,meta}); }
+  if(imgs.length){ if(cur<0)await select(items.length-imgs.length); else renderFiles();
+    const g=imgs.length&&items.slice(-imgs.length).filter(x=>x.meta.gps).length;
+    log(`${imgs.length} Foto${imgs.length>1?'s':''} geladen${g?`, ${g} davon mit Ort`:''}`,'ok'); }
+}
+$('pick').addEventListener('change',async()=>{await addFiles($('pick').files);$('pick').value=''});
+const st=$('stage');
+st.addEventListener('dragover',ev=>{ev.preventDefault();st.classList.add('over')});
+st.addEventListener('dragleave',()=>st.classList.remove('over'));
+st.addEventListener('drop',ev=>{ev.preventDefault();st.classList.remove('over');addFiles(ev.dataTransfer.files)});
+
+/* ---------- Export ---------- */
+const outName=n=>n.replace(/\.[^.]+$/,'')+' Streifen.jpg';
+async function render(it){
+  if(!exporter) exporter=makeRenderer(document.createElement('canvas'));
+  const meta=parseMeta(await it.file.arrayBuffer());
+  const ar=await loadInto(exporter,{...it,meta}); const r=e.rot==='auto'?ar:+e.rot;
+  const [tw,th]=exporter.size,W=r%2?th:tw,H=r%2?tw:th,{wo,ho}=plan(W,H,e),[cw,ch]=exportSize(wo,ho);
+  exporter.draw(e,r,cw,ch);
+  const blob=await new Promise((ok,no)=>exporter.gl.canvas.toBlob(b=>b?ok(b):no(new Error('JPEG konnte nicht erzeugt werden')),'image/jpeg',e.q));
+  return {name:outName(it.name),data:withMeta(await blob.arrayBuffer(),meta,cw,ch),w:cw,h:ch,gps:!!meta.gps};
+}
+let dl; const dlReady=(async()=>{try{dl=window.claude?await claude.use('downloads'):null}catch(_){dl=null}})();
+async function save(out){
+  await Promise.race([dlReady,new Promise(r=>setTimeout(r,1500))]);
+  if(dl){ try{await dl.save({filename:out.name,data:new Blob([out.data])});return true}
+    catch(err){ if(err&&err.code==='declined'){log(out.name+': nicht gesichert');return false} if(err&&err.code==='rate_limited'){await new Promise(r=>setTimeout(r,1500));return save(out)} }}
+  const img=new Image();img.src=URL.createObjectURL(new Blob([out.data],{type:'image/jpeg'}));img.alt=out.name;$('saved').append(img);$('saved').classList.add('on');return true;
+}
+async function run(list,asZip){
+  if(busy)return; busy=true; renderFiles(); const outs=[];
+  try{
+    for(const it of list){ log(it.name+' wird gerechnet …');
+      try{const o=await render(it);
+        if(asZip)outs.push(o); else if(await save(o))log(`✓ ${o.name} (${o.w} × ${o.h}${o.gps?', mit Ort':''})`,'ok');
+      }catch(err){log(it.name+': '+err.message,'err')} }
+    if(asZip&&outs.length){const z=zip(outs);const name=`Streifen ${new Date().toLocaleDateString('de-DE')}.zip`;
+      await Promise.race([dlReady,new Promise(r=>setTimeout(r,1500))]);
+      if(dl){try{await dl.save({filename:name,data:z});log(`✓ ${name} mit ${outs.length} Bildern`,'ok')}catch(err){log('ZIP nicht gesichert'+(err&&err.code?` (${err.code})`:''),'err')}}
+      else log('Sichern als Datei ist in dieser Ansicht nicht möglich. Nimm „Alle sichern“.','err');}
+  }finally{busy=false;renderFiles()}
+}
+$('saveOne').addEventListener('click',()=>cur>=0&&run([items[cur]],false));
+$('saveAll').addEventListener('click',()=>run(items.slice(),false));
+$('saveZip').addEventListener('click',()=>run(items.slice(),true));
+
+function showDemo(){ $('demo').style.display=''; preview.upload(demoImage()); autoRot=0; syncUI(); draw(); }
+
+/* ---------- Start ---------- */
+try{ preview=makeRenderer($('gl')); }catch(err){ preview=null; log('WebGL-Fehler: '+err.message,'err'); }
+if(!preview){ $('stage').innerHTML='<p style="color:#ddd;padding:20px">Dieser Browser kann die Vorschau nicht rechnen (WebGL 2 fehlt).</p>'; }
+else { syncUI(); showDemo(); }
+renderFiles();
+// für automatische Tests
+window.streifen={setE:o=>{e={...DEF,...o};changed()},render:async f=>render({file:f,name:f.name||'test.jpg'})};
+}
+</script>
+</body>
+</html>
